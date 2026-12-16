@@ -1,5 +1,14 @@
 ReelRecipe - build and install from Windows
 
+UPDATING AN EXISTING REPOSITORY
+Unzip, open the ReelRecipe folder, select everything inside it, and drag it into your
+repository's Add file > Upload files page. Same-named files are replaced. Commit, wait for
+the green check, then download and reinstall the new ReelRecipe.ipa (step B).
+
+SHARING INTO THE APP
+In TikTok, Instagram or YouTube tap Share, then ReelRecipe. If it isn't in the row of apps,
+scroll to the end and tap More. If it only copies the link, open ReelRecipe and tap Paste.
+
 CHECK FIRST
 Recipe extraction needs an iPhone 15 Pro or newer (not the plain iPhone 15),
 iOS 26 or later, and Apple Intelligence turned on.

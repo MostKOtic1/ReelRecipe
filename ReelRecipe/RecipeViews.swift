@@ -1,11 +1,38 @@
 import SwiftUI
 import SwiftData
 import PhotosUI
+import Observation
+
+/// Holds a link sent from the Share sheet until the import screen picks it up.
+@Observable final class ImportRequest {
+    var link: String?
+}
+
+struct RootView: View {
+    @State private var request = ImportRequest()
+    @State private var importing = false
+
+    var body: some View {
+        TabView {
+            Tab("Recipes", systemImage: "book") { RecipeListView(importing: $importing) }
+            Tab("Shopping", systemImage: "cart") { ShoppingListView() }
+        }
+        .sheet(isPresented: $importing) { ImportView(request: request) }
+        // The Share extension opens reelrecipe://import?url=...
+        .onOpenURL { url in
+            guard url.scheme == "reelrecipe",
+                  let link = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                      .queryItems?.first(where: { $0.name == "url" })?.value else { return }
+            request.link = link
+            importing = true
+        }
+    }
+}
 
 struct RecipeListView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \Recipe.created, order: .reverse) private var recipes: [Recipe]
-    @State private var importing = false
+    @Binding var importing: Bool
 
     var body: some View {
         NavigationStack {
@@ -18,12 +45,11 @@ struct RecipeListView: View {
             .overlay {
                 if recipes.isEmpty {
                     ContentUnavailableView("No recipes yet", systemImage: "fork.knife",
-                                           description: Text("Tap + to import one from a video."))
+                                           description: Text("Tap + to import one, or use Share > ReelRecipe in TikTok, Instagram or YouTube."))
                 }
             }
             .navigationTitle("Recipes")
             .toolbar { Button("Import", systemImage: "plus") { importing = true } }
-            .sheet(isPresented: $importing) { ImportView() }
         }
     }
 }
@@ -34,6 +60,7 @@ private struct DraftRow: Identifiable {
 }
 
 struct ImportView: View {
+    let request: ImportRequest
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     @State private var link = ""
@@ -41,6 +68,7 @@ struct ImportView: View {
     @State private var video: PhotosPickerItem?
     @State private var busy = false
     @State private var error: String?
+    @State private var suggestsVideo = false
     // Review fields, so mistakes can be fixed before saving.
     @State private var reviewing = false
     @State private var title = ""
@@ -52,7 +80,12 @@ struct ImportView: View {
             Form {
                 if reviewing { review } else { sources }
                 if busy { ProgressView("Reading recipe…") }
-                if let error { Text(error).foregroundStyle(.red) }
+                if let error {
+                    Text(error).foregroundStyle(.red)
+                    if suggestsVideo && !reviewing {
+                        PhotosPicker("Choose a saved video", selection: $video, matching: .videos)
+                    }
+                }
             }
             .disabled(busy)
             .navigationTitle(reviewing ? "Check it" : "Import")
@@ -61,6 +94,13 @@ struct ImportView: View {
                 if reviewing {
                     ToolbarItem(placement: .confirmationAction) { Button("Save", action: save) }
                 }
+            }
+            .onChange(of: request.link, initial: true) { _, shared in
+                guard let shared else { return }
+                request.link = nil
+                link = shared
+                reviewing = false
+                fetch(shared)
             }
             .onChange(of: video) { _, item in
                 guard let item else { return }
@@ -76,12 +116,21 @@ struct ImportView: View {
     }
 
     @ViewBuilder private var sources: some View {
-        Section("TikTok link") {
+        Section {
             TextField("https://…", text: $link)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-            Button("Read caption") { run { try await Extractor.tikTokCaption(for: link) } }
-                .disabled(link.isEmpty)
+            HStack {
+                PasteButton(payloadType: String.self) { link = $0.first ?? "" }
+                Spacer()
+                Button("Get recipe") { fetch(link) }
+                    .buttonStyle(.borderless)
+                    .disabled(link.isEmpty)
+            }
+        } header: {
+            Text("Video link")
+        } footer: {
+            Text("TikTok, Instagram Reels or YouTube Shorts. Or tap Share > ReelRecipe inside those apps.")
         }
         Section("Paste a caption (Instagram or anywhere)") {
             TextEditor(text: $caption).frame(minHeight: 100)
@@ -111,9 +160,14 @@ struct ImportView: View {
         Section("Steps (one per line)") { TextEditor(text: $steps).frame(minHeight: 160) }
     }
 
+    private func fetch(_ text: String) {
+        run { try await Extractor.caption(for: text) }
+    }
+
     private func run(_ source: @escaping () async throws -> String) {
         busy = true
         error = nil
+        suggestsVideo = false
         Task {
             defer { busy = false }
             do {
@@ -126,6 +180,7 @@ struct ImportView: View {
                 reviewing = true
             } catch {
                 self.error = error.localizedDescription
+                suggestsVideo = (error as? ImportError)?.suggestsVideo ?? false
                 video = nil
             }
         }
