@@ -52,11 +52,11 @@ enum Extractor {
 
     /// Gets the caption or description for a TikTok, Instagram Reel or YouTube Short link.
     static func caption(for input: String) async throws -> String {
-        guard let url = firstLink(in: input), url.scheme == "https", let platform = platform(of: url) else {
+        guard let url = firstLink(in: input), url.scheme == "https", let source = platform(of: url) else {
             throw ImportError("That doesn't look like a TikTok, Instagram or YouTube link.")
         }
         let text: String
-        switch platform {
+        switch source {
         case .tikTok: text = try await tikTokCaption(url)
         case .instagram: text = try await instagramCaption(url)
         case .youTube: text = try await youTubeCaption(url)
@@ -129,7 +129,13 @@ enum Extractor {
         let (data, _) = try await URLSession.shared.data(from: url)
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let events = root["events"] as? [[String: Any]] else { return "" }
-        let words = events.compactMap { ($0["segs"] as? [[String: Any]])?.compactMap { $0["utf8"] as? String }.joined() }
+        var words: [String] = []
+        for event in events {
+            guard let segments = event["segs"] as? [[String: Any]] else { continue }
+            var line = ""
+            for segment in segments { line += segment["utf8"] as? String ?? "" }
+            words.append(line)
+        }
         return words.joined(separator: " ")
             .replacingOccurrences(of: "\n", with: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
