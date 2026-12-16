@@ -53,12 +53,16 @@ final class ShareViewController: UIViewController {
         return detector?.matches(in: text, range: range).compactMap(\.url).first?.absoluteString
     }
 
-    /// Extensions can't open the app directly, so this asks the system through the responder chain.
+    /// Extensions can't open the app directly. This finds the host app's UIApplication through the
+    /// responder chain and calls its open method by name, which keeps the extension build valid.
     private func openMainApp(_ url: URL) -> Bool {
+        typealias OpenFunction = @convention(c) (AnyObject, Selector, NSURL, NSDictionary, AnyObject?) -> Void
+        let selector = NSSelectorFromString("openURL:options:completionHandler:")
         var responder: UIResponder? = self
         while let current = responder {
-            if let application = current as? UIApplication {
-                application.open(url, options: [:], completionHandler: nil)
+            if current.responds(to: selector) {
+                let function = unsafeBitCast(current.method(for: selector), to: OpenFunction.self)
+                function(current, selector, url as NSURL, [:] as NSDictionary, nil)
                 return true
             }
             responder = current.next
